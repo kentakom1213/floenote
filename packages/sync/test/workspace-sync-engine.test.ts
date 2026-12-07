@@ -3,6 +3,7 @@ import {
   NoteProject,
 } from "@floe-note/document";
 import type { Transport } from "@floe-note/transport";
+import { BroadcastChannelTransport } from "@floe-note/transport/broadcast-channel";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -17,6 +18,8 @@ class MemoryTransport implements Transport {
   readonly sent: Uint8Array[] = [];
   #closed = false;
 
+  constructor(private readonly queue?: (() => void)[]) {}
+
   connect(peer: MemoryTransport): void {
     this.#peer = peer;
   }
@@ -24,7 +27,12 @@ class MemoryTransport implements Transport {
   send(data: Uint8Array): void {
     if (this.#closed) return;
     this.sent.push(data.slice());
-    this.#peer?.deliver(data.slice());
+    const copy = data.slice();
+    if (this.queue) {
+      this.queue.push(() => this.#peer?.deliver(copy));
+    } else {
+      this.#peer?.deliver(copy);
+    }
   }
 
   onMessage(handler: (data: Uint8Array) => void): () => void {
@@ -43,9 +51,9 @@ class MemoryTransport implements Transport {
   }
 }
 
-function createTransportPair(): [MemoryTransport, MemoryTransport] {
-  const left = new MemoryTransport();
-  const right = new MemoryTransport();
+function createTransportPair(queue?: (() => void)[]): [MemoryTransport, MemoryTransport] {
+  const left = new MemoryTransport(queue);
+  const right = new MemoryTransport(queue);
   left.connect(right);
   right.connect(left);
   return [left, right];
@@ -63,6 +71,108 @@ function cloneProject(source: NoteProject): NoteProject {
 }
 
 describe("WorkspaceSyncEngine", () => {
+  it("sends each document once during queued point-to-point initial sync", () => {
+    const source = NoteProject.create();
+    const notes = Array.from({ length: 20 }, (_, i) => source.createDocument(`Note ${i}`));
+    const target = NoteProject.empty(source.id);
+    const queue: (() => void)[] = [];
+    const [left, right] = createTransportPair(queue);
+    const onComplete = vi.fn();
+    const sourceEngine = new WorkspaceSyncEngine(source, left, {
+      onRemoteDocumentVersionConfirmed: () => {},
+    });
+    const targetEngine = new WorkspaceSyncEngine(target, right, {
+      onInitialRemoteStateReceived: onComplete,
+      onRemoteDocumentVersionConfirmed: () => {},
+    });
+    const scans = vi.spyOn(target, "getAllDocuments");
+    try {
+      sourceEngine.start();
+      targetEngine.start();
+      for (let i = 0; i < queue.length; i += 1) {
+        if (i > 1_000) throw new Error("Unexpected message loop");
+        queue[i]!();
+      }
+      const sent = left.sent.map(decodeSyncMessage);
+      const returned = right.sent.map(decodeSyncMessage);
+      expect(sent.filter(m => m.type === "document-update").map(m => m.documentId))
+        .toEqual(notes.map(note => note.id));
+      expect(returned.filter(m => m.type === "document-update")).toEqual([]);
+      for (const messages of [sent, returned]) {
+        expect(messages.filter(m => m.type === "full-state-end")).toHaveLength(1);
+        expect(messages.filter(m => m.type === "manifest-update")).toHaveLength(1);
+      }
+      expect(onComplete).toHaveBeenCalledOnce();
+      expect(scans.mock.calls.length).toBeLessThanOrEqual(5);
+      expect(target.listDocuments()).toEqual(source.listDocuments());
+
+      queue.length = 0;
+      const before = right.sent.length;
+      notes[0]!.setTitle("Edited after sync");
+      for (let i = 0; i < queue.length; i += 1) {
+        if (i > 1_000) throw new Error("Unexpected message loop");
+        queue[i]!();
+      }
+      expect(target.getDocument(notes[0]!.id)?.title).toBe("Edited after sync");
+      expect(right.sent.slice(before).map(decodeSyncMessage).filter(m => m.type === "document-update"))
+        .toEqual([]);
+    } finally {
+      targetEngine.stop();
+      sourceEngine.stop();
+      scans.mockRestore();
+    }
+  });
+
+  it.each([true, false])("converges when a peer starts late (source first: %s)", (sourceFirst) => {
+    const source = NoteProject.create();
+    const note = source.createDocument("Existing note");
+    const target = NoteProject.empty(source.id);
+    const [left, right] = createTransportPair();
+    const sourceEngine = new WorkspaceSyncEngine(source, left);
+    const targetEngine = new WorkspaceSyncEngine(target, right);
+    try {
+      if (sourceFirst) {
+        sourceEngine.start();
+        targetEngine.start();
+      } else {
+        targetEngine.start();
+        sourceEngine.start();
+      }
+      expect(target.getDocument(note.id)?.title).toBe("Existing note");
+      expect(left.sent.map(decodeSyncMessage).filter(m => m.type === "document-update")).toHaveLength(1);
+      expect(right.sent.map(decodeSyncMessage).filter(m => m.type === "document-update")).toHaveLength(0);
+    } finally {
+      sourceEngine.stop();
+      targetEngine.stop();
+    }
+  });
+
+  it("synchronizes a late BroadcastChannel participant in both directions", async () => {
+    const first = NoteProject.create();
+    const firstNote = first.createDocument("First tab");
+    const second = NoteProject.empty(first.id);
+    const third = cloneProject(first);
+    const thirdNote = third.createDocument("Offline third tab");
+    const engines = [first, second, third].map(project =>
+      new WorkspaceSyncEngine(project, new BroadcastChannelTransport(project.id), {
+        relayScope: "local-tab",
+      }),
+    );
+    try {
+      engines[0]!.start();
+      engines[1]!.start();
+      await vi.waitFor(() => expect(second.getDocument(firstNote.id)?.title).toBe("First tab"));
+      engines[2]!.start();
+      await vi.waitFor(() => {
+        expect(first.getDocument(thirdNote.id)?.title).toBe("Offline third tab");
+        expect(second.getDocument(thirdNote.id)?.title).toBe("Offline third tab");
+        expect(third.getDocument(firstNote.id)?.title).toBe("First tab");
+      });
+    } finally {
+      for (const engine of engines) engine.stop();
+    }
+  });
+
   it("relays live updates between a remote peer and another local tab", () => {
     const base = NoteProject.create();
     const documentId = base.createDocument("Before sync").id;
@@ -95,11 +205,23 @@ describe("WorkspaceSyncEngine", () => {
       expect(owner.getDocument(documentId)?.title).toBe("Local tab edit");
       expect(remote.getDocument(documentId)?.title).toBe("Local tab edit");
 
+      const remoteBeforeNew = ownerRemoteTransport.sent.length;
+      const localBeforeNew = ownerLocalTransport.sent.length;
       const remoteNote = remote.createDocument("Remote new note");
       expect(follower.getDocument(remoteNote.id)?.title).toBe("Remote new note");
+      const updatesFor = (transport: MemoryTransport, start: number, id: string) =>
+        transport.sent.slice(start).map(decodeSyncMessage).filter(
+          (message) => message.type === "document-update" && message.documentId === id,
+        );
+      expect(updatesFor(ownerRemoteTransport, remoteBeforeNew, remoteNote.id)).toHaveLength(0);
+      expect(updatesFor(ownerLocalTransport, localBeforeNew, remoteNote.id)).toHaveLength(1);
 
+      const remoteBeforeLocal = ownerRemoteTransport.sent.length;
+      const localBeforeLocal = ownerLocalTransport.sent.length;
       const localNote = follower.createDocument("Local tab new note");
       expect(remote.getDocument(localNote.id)?.title).toBe("Local tab new note");
+      expect(updatesFor(ownerRemoteTransport, remoteBeforeLocal, localNote.id)).toHaveLength(1);
+      expect(updatesFor(ownerLocalTransport, localBeforeLocal, localNote.id)).toHaveLength(0);
     } finally {
       for (const engine of engines) engine.stop();
     }
@@ -258,9 +380,10 @@ describe("WorkspaceSyncEngine", () => {
     project.deleteDocument(document.id);
     project.purgeDocument(document.id);
 
-    const transport = new MemoryTransport();
+    const [transport, peer] = createTransportPair();
     const engine = new WorkspaceSyncEngine(project, transport);
     engine.start();
+    peer.send(encodeSyncMessage({ type: "hello" }));
 
     const messages = transport.sent.map((data) => decodeSyncMessage(data));
     expect(

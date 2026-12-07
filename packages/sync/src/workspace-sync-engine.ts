@@ -29,6 +29,14 @@ export type WorkspaceSyncEngineOptions = {
 // imported update back through the transport that delivered it.
 const relayEngines = new WeakMap<NoteProject, Set<WorkspaceSyncEngine>>();
 
+// Structure notifications are synchronous. Track which engine imported a new
+// document so attaching its subscription does not echo the update to its sender
+// or duplicate an update already forwarded through the cross-scope relay.
+const documentImportOrigins = new WeakMap<
+  NoteProject,
+  { engine: WorkspaceSyncEngine; documentId: DocumentId }
+>();
+
 export class WorkspaceSyncEngine {
   readonly #project: NoteProject;
   readonly #transport: Transport;
@@ -49,6 +57,7 @@ export class WorkspaceSyncEngine {
   #initialRemoteStateFailed = false;
   #remoteSupportsDocumentAck = false;
   #started = false;
+  #sentInitialFullState = false;
 
   constructor(
     project: NoteProject,
@@ -85,14 +94,20 @@ export class WorkspaceSyncEngine {
       documents: this.#project.getAllDocuments().length,
     });
 
-    this.#reconcileDocumentSubscriptions(false);
+    for (const document of this.#project.getAllDocuments()) {
+      this.#attachDocument(document, false);
+    }
 
-    this.#stopProjectSubscription = this.#project.subscribe(() => {
-      this.#debug("project.changed", {
-        documents: this.#project.getAllDocuments().length,
-      });
-
-      this.#reconcileDocumentSubscriptions(true);
+    this.#stopProjectSubscription = this.#project.subscribeStructureChanges((change) => {
+      for (const id of change.removedDocumentIds) {
+        this.#detachDocument(id);
+      }
+      for (const document of change.addedDocuments) {
+        const origin = documentImportOrigins.get(this.#project);
+        const announce = !origin || origin.documentId !== document.id ||
+          (origin.engine !== this && !origin.engine.#relaysTo(this));
+        this.#attachDocument(document, announce);
+      }
     });
 
     this.#stopManifestSubscription =
@@ -115,7 +130,11 @@ export class WorkspaceSyncEngine {
 
     this.#debug("hello.send");
     this.#transport.send(encodeSyncMessage({ type: "hello" }));
-    this.#sendFullState();
+    if (this.#relayScope === "local-tab") {
+      // BroadcastChannel has multiple participants, possibly joining later.
+      // Announce our offline state even when no other tab responds to hello.
+      this.#sendFullState();
+    }
   }
 
   sendBootstrapComplete(): void {
@@ -153,24 +172,12 @@ export class WorkspaceSyncEngine {
     this.#transport.close();
   }
 
-  #reconcileDocumentSubscriptions(announceNew: boolean): void {
-    const currentDocuments = new Map<string, NoteDocument>(
-      this.#project
-        .getAllDocuments()
-        .map((document) => [document.id, document] as const),
-    );
-
-    for (const [documentId, unsubscribe] of this.#documentSubscriptions) {
-      if (currentDocuments.has(documentId)) continue;
-
-      this.#debug("document.detach", { documentId });
-      unsubscribe();
-      this.#documentSubscriptions.delete(documentId);
-    }
-
-    for (const document of currentDocuments.values()) {
-      this.#attachDocument(document, announceNew);
-    }
+  #detachDocument(documentId: DocumentId): void {
+    const unsubscribe = this.#documentSubscriptions.get(documentId);
+    if (!unsubscribe) return;
+    this.#debug("document.detach", { documentId });
+    unsubscribe();
+    this.#documentSubscriptions.delete(documentId);
   }
 
   #attachDocument(document: NoteDocument, announce: boolean): void {
@@ -203,12 +210,27 @@ export class WorkspaceSyncEngine {
     }
   }
 
-  #sendFullState(): void {
+  #sendInitialFullState(replyToHello: boolean): void {
+    if (this.#sentInitialFullState) return;
+    this.#sentInitialFullState = true;
+    this.#sendFullState(replyToHello);
+  }
+
+  #sendFullState(replyToHello = false): void {
     const manifest = this.#project.exportManifestUpdate();
+    const documents = this.#project.getAllDocuments();
+
+    // A peer's first hello may have been sent before our listener existed.
+    // Reply before sending the state so the peer can also send its own state.
+    // Capture the document set first for synchronous transports.
+    if (replyToHello) {
+      this.#debug("hello.reply");
+      this.#transport.send(encodeSyncMessage({ type: "hello" }));
+    }
 
     this.#debug("full-state.send", {
       manifestBytes: manifest.byteLength,
-      documents: this.#project.getAllDocuments().length,
+      documents: documents.length,
     });
 
     this.#transport.send(
@@ -218,8 +240,10 @@ export class WorkspaceSyncEngine {
       }),
     );
 
-    for (const document of this.#project.getAllDocuments()) {
-      this.#sendDocument(document);
+    for (const document of documents) {
+      if (this.#project.hasDocumentReference(document)) {
+        this.#sendDocument(document);
+      }
     }
 
     this.#transport.send(
@@ -272,7 +296,11 @@ export class WorkspaceSyncEngine {
           return;
         case "hello":
           this.#debug("hello.receive");
-          this.#sendFullState();
+          if (this.#relayScope === "local-tab") {
+            this.#sendFullState();
+          } else {
+            this.#sendInitialFullState(true);
+          }
           return;
 
         case "full-state-end":
@@ -284,6 +312,11 @@ export class WorkspaceSyncEngine {
               reason: "initial-sync-failed",
             });
             return;
+          }
+          // Also accept peers that announce a full state without replying to
+          // hello (e.g. an older peer). Never repeat the initial full state.
+          if (this.#relayScope !== "local-tab") {
+            this.#sendInitialFullState(false);
           }
           if (
             this.#remoteSupportsDocumentAck &&
@@ -312,10 +345,24 @@ export class WorkspaceSyncEngine {
             documentId: message.documentId,
             bytes: message.update.byteLength,
           });
-          const importedDocument = this.#project.importDocumentUpdate(
-            message.documentId,
-            message.update,
-          );
+          const previousOrigin = documentImportOrigins.get(this.#project);
+          documentImportOrigins.set(this.#project, {
+            engine: this,
+            documentId: message.documentId,
+          });
+          let importedDocument: NoteDocument | undefined;
+          try {
+            importedDocument = this.#project.importDocumentUpdate(
+              message.documentId,
+              message.update,
+            );
+          } finally {
+            if (previousOrigin) {
+              documentImportOrigins.set(this.#project, previousOrigin);
+            } else {
+              documentImportOrigins.delete(this.#project);
+            }
+          }
           if (importedDocument) {
             this.#relayImportedUpdate(data);
             if (
@@ -357,11 +404,18 @@ export class WorkspaceSyncEngine {
     }
   }
 
+  #relaysTo(engine: WorkspaceSyncEngine): boolean {
+    return this.#relayScope !== null &&
+      engine.#relayScope !== null &&
+      engine.#relayScope !== this.#relayScope &&
+      engine.#started;
+  }
+
   #relayImportedUpdate(data: Uint8Array): void {
     if (!this.#relayScope) return;
 
     for (const engine of relayEngines.get(this.#project) ?? []) {
-      if (engine.#relayScope !== this.#relayScope && engine.#started) {
+      if (this.#relaysTo(engine)) {
         engine.#transport.send(data);
       }
     }
