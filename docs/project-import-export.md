@@ -52,10 +52,12 @@ offer import as a Workspace-creation source; portable content is added through
 
 ```text
 First-run onboarding
-├── Import Floe export
-│   └── imported Project
-└── Import Markdown directory
-    └── imported Project
+└── Import existing data
+    ├── Floe Workspace (see Workspace import/export)
+    ├── Floe Project
+    │   └── imported Project
+    └── Markdown directory
+        └── imported Project
 ```
 
 An import-created Workspace is named `Personal` in v1 and contains exactly the

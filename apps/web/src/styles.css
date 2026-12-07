@@ -5304,8 +5304,13 @@ h1 {
 }
 
 .onboarding-import-actions {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   margin-top: 14px;
+}
+
+.onboarding-back-button.onboarding-import-back {
+  display: block;
+  margin: 18px auto 0;
 }
 
 .onboarding-action-card {
