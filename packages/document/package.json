@@ -9,6 +9,6 @@
   },
   "dependencies": {
     "@floe-note/domain": "workspace:*",
-    "loro-crdt": "^1.18.0"
+    "loro-crdt": "^1.19.1"
   }
 }
