@@ -36,15 +36,34 @@ test("keeps portable and Markdown imports reachable on first run", async ({
   page,
 }) => {
   await page.goto("/");
-  await expect(page.locator(".onboarding-entry")).toContainText("Personal Workspace with the imported Project");
-  await page.getByRole("button", { name: /Import Floe export/ }).click();
+  const importEntry = page.getByRole("button", { name: /Import existing data/ });
+  await expect(importEntry).toBeVisible();
+  await expect(page.getByRole("button", { name: /Floe Project/ })).toHaveCount(0);
+  await importEntry.click();
+  await expect(page.getByRole("heading", { name: "Import existing data" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start writing" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Floe Workspace/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Markdown directory/ })).toBeVisible();
+  await page.getByRole("button", { name: /Back/ }).click();
+  await expect(importEntry).toBeVisible();
+  await importEntry.click();
+
+  await page.getByRole("button", { name: /Floe Project/ }).click();
   await expect(page.getByRole("heading", { name: "Secure this device" })).toBeVisible();
+  await page.getByRole("button", { name: /Back/ }).click();
+  await expect(page.getByRole("heading", { name: "Import existing data" })).toBeVisible();
+  await page.getByRole("button", { name: /Floe Project/ }).click();
   await page.getByLabel("Device name").fill("Import test device");
   await page.getByRole("button", { name: "Create new passkey" }).click();
-  await expect(page.getByRole("heading", { name: "Import Floe export" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Import Floe export" })).toBeVisible();
   await page.getByRole("button", { name: "Cancel" }).click();
-  await page.getByRole("button", { name: /Import Markdown directory/ }).click();
-  await expect(page.getByRole("heading", { name: "Import Markdown directory" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Import existing data" })).toBeVisible();
+
+  await page.getByRole("button", { name: /Floe Workspace/ }).click();
+  await expect(page.getByRole("dialog", { name: "Import Workspace" })).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: /Markdown directory/ }).click();
+  await expect(page.getByRole("dialog", { name: "Import Markdown directory" })).toBeVisible();
 });
 
 test("starts with only the imported Project when onboarding from a Floe archive", async ({ page }) => {
@@ -63,7 +82,8 @@ test("starts with only the imported Project when onboarding from a Floe archive"
   ).archive;
 
   await page.goto("/");
-  await page.getByRole("button", { name: /Import Floe export/ }).click();
+  await page.getByRole("button", { name: /Import existing data/ }).click();
+  await page.getByRole("button", { name: /Floe Project/ }).click();
   await page.getByLabel("Device name").fill("Import test device");
   await page.getByRole("button", { name: "Create new passkey" }).click();
   const commitPromise = page.waitForResponse((response) =>

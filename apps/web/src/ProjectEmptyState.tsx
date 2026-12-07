@@ -34,7 +34,7 @@ type ProjectEmptyStateProps = {
   onImportMarkdownDirectory: (files: readonly File[]) => Promise<void>;
 };
 
-type OnboardingView = "entry" | "settings" | "secure";
+type OnboardingView = "entry" | "imports" | "settings" | "secure";
 const DEFAULT_WORKSPACE_NAME = "Personal";
 
 export function ProjectEmptyState({
@@ -97,7 +97,7 @@ export function ProjectEmptyState({
       await create(displayName);
       const action = pendingAction;
       setPendingAction(null);
-      setView("entry");
+      setView(action === "create" ? "entry" : "imports");
       if (action === "create") {
         await onCreateProject(DEFAULT_WORKSPACE_NAME);
       } else {
@@ -226,9 +226,9 @@ export function ProjectEmptyState({
         }
         onBack={() => {
           if (busy) return;
+          setView(pendingAction === "create" ? "entry" : "imports");
           setPendingAction(null);
           setError(null);
-          setView("entry");
         }}
       />
     );
@@ -236,18 +236,20 @@ export function ProjectEmptyState({
 
   return (
     <main className="project-empty-screen onboarding-entry-screen">
-      <button
-        className="onboarding-settings-button"
-        type="button"
-        aria-label="Settings"
-        title="Settings"
-        onClick={() => setView("settings")}
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.09a2 2 0 0 1 1 1.74v.5a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z" />
-          <circle cx="12" cy="12" r="3" />
-        </svg>
-      </button>
+      {view === "entry" ? (
+        <button
+          className="onboarding-settings-button"
+          type="button"
+          aria-label="Settings"
+          title="Settings"
+          onClick={() => setView("settings")}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.09a2 2 0 0 1 1 1.74v.5a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        </button>
+      ) : null}
 
       <section className="onboarding-entry">
         <header className="onboarding-entry-header">
@@ -255,121 +257,166 @@ export function ProjectEmptyState({
             ◆
           </div>
           <p className="settings-eyebrow">Floe Note</p>
-          <h1>
-            Local-first notes,{" "}
-            <span className="onboarding-desktop-nowrap">
-              across your devices
-            </span>
-          </h1>
+          {view === "entry" ? (
+            <h1>
+              Local-first notes,{" "}
+              <span className="onboarding-desktop-nowrap">
+                across your devices
+              </span>
+            </h1>
+          ) : (
+            <h1>Import existing data</h1>
+          )}
         </header>
 
         {error ? <p className="dialog-error" role="alert">{error}</p> : null}
 
-        <div className="onboarding-primary-actions">
-          <button
-            className="onboarding-action-card onboarding-action-primary"
-            type="button"
-            disabled={busy}
-            onClick={() => chooseAction("create")}
-          >
-            <span className="onboarding-action-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <path d="M7 3.5h7l4 4V20.5H7z" />
-                <path d="M14 3.5v4h4" />
-              </svg>
-            </span>
-            <span className="onboarding-action-copy">
-              <strong>Start writing</strong>
-              <small>Create your personal note space automatically.</small>
-            </span>
-            <span className="onboarding-action-arrow onboarding-action-arrow-circle" aria-hidden="true">
-              →
-            </span>
-          </button>
+        {view === "entry" ? (
+          <>
+            <div className="onboarding-primary-actions">
+              <button
+                className="onboarding-action-card onboarding-action-primary"
+                type="button"
+                disabled={busy}
+                onClick={() => chooseAction("create")}
+              >
+                <span className="onboarding-action-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <path d="M7 3.5h7l4 4V20.5H7z" />
+                    <path d="M14 3.5v4h4" />
+                  </svg>
+                </span>
+                <span className="onboarding-action-copy">
+                  <strong>Start writing</strong>
+                  <small>Create your personal note space automatically.</small>
+                </span>
+                <span className="onboarding-action-arrow onboarding-action-arrow-circle" aria-hidden="true">
+                  →
+                </span>
+              </button>
 
-          <button
-            className="onboarding-action-card onboarding-action-secondary"
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              setError(null);
-              setJoinOpen(true);
-            }}
-          >
-            <span className="onboarding-action-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <circle cx="9" cy="8" r="3" />
-                <circle cx="16.5" cy="9" r="2.5" />
-                <path d="M3.5 19c.6-3.3 2.5-5 5.5-5s4.9 1.7 5.5 5" />
-                <path d="M14 14.5c2.8-.2 4.8 1.3 5.5 4.5" />
-              </svg>
-            </span>
-            <span className="onboarding-action-copy">
-              <strong>Add this device</strong>
-              <small>Use an invitation from another device.</small>
-            </span>
-            <span className="onboarding-action-arrow onboarding-action-arrow-circle" aria-hidden="true">
-              →
-            </span>
-          </button>
-        </div>
+              <button
+                className="onboarding-action-card onboarding-action-secondary"
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setError(null);
+                  setJoinOpen(true);
+                }}
+              >
+                <span className="onboarding-action-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <circle cx="9" cy="8" r="3" />
+                    <circle cx="16.5" cy="9" r="2.5" />
+                    <path d="M3.5 19c.6-3.3 2.5-5 5.5-5s4.9 1.7 5.5 5" />
+                    <path d="M14 14.5c2.8-.2 4.8 1.3 5.5 4.5" />
+                  </svg>
+                </span>
+                <span className="onboarding-action-copy">
+                  <strong>Add this device</strong>
+                  <small>Use an invitation from another device.</small>
+                </span>
+                <span className="onboarding-action-arrow onboarding-action-arrow-circle" aria-hidden="true">
+                  →
+                </span>
+              </button>
+            </div>
 
-        <div className="onboarding-import-actions">
-          <button
-            className="onboarding-action-card onboarding-action-compact"
-            type="button"
-            disabled={busy}
-            onClick={() => chooseAction("import-workspace")}
-          >
-            <span className="onboarding-action-icon onboarding-action-icon-compact" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M12 4v11m-4-4 4 4 4-4M5 15v5h14v-5" /></svg>
-            </span>
-            <span className="onboarding-action-copy">
-              <strong>Import Workspace</strong>
-              <small>Create a Workspace from a Workspace export</small>
-            </span>
-            <span className="onboarding-action-arrow" aria-hidden="true">→</span>
-          </button>
-          <button
-            className="onboarding-action-card onboarding-action-compact"
-            type="button"
-            onClick={() => chooseAction("import-floe")}
-          >
-            <span className="onboarding-action-icon onboarding-action-icon-compact" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <path d="M12 15V4" />
-                <path d="m8 8 4-4 4 4" />
-                <path d="M5 13.5v6h14v-6" />
-              </svg>
-            </span>
-            <span className="onboarding-action-copy">
-              <strong>Import Floe export</strong>
-              <small>Create a Personal Workspace with the imported Project</small>
-            </span>
-            <span className="onboarding-action-arrow" aria-hidden="true">
-              →
-            </span>
-          </button>
+            <div className="onboarding-import-actions">
+              <button
+                className="onboarding-action-card onboarding-action-compact"
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setError(null);
+                  setView("imports");
+                }}
+              >
+                <span className="onboarding-action-icon onboarding-action-icon-compact" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <path d="M12 4v11m-4-4 4 4 4-4M5 15v5h14v-5" />
+                  </svg>
+                </span>
+                <span className="onboarding-action-copy">
+                  <strong>Import existing data</strong>
+                  <small>Bring your existing notes into Floe Note.</small>
+                </span>
+                <span className="onboarding-action-arrow" aria-hidden="true">→</span>
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="onboarding-import-actions">
+              <button
+                className="onboarding-action-card onboarding-action-compact"
+                type="button"
+                disabled={busy}
+                onClick={() => chooseAction("import-workspace")}
+              >
+                <span className="onboarding-action-icon onboarding-action-icon-compact" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M12 4v11m-4-4 4 4 4-4M5 15v5h14v-5" /></svg>
+                </span>
+                <span className="onboarding-action-copy">
+                  <strong>Floe Workspace</strong>
+                  <small>Import an entire exported Workspace.</small>
+                </span>
+                <span className="onboarding-action-arrow" aria-hidden="true">→</span>
+              </button>
+              <button
+                className="onboarding-action-card onboarding-action-compact"
+                type="button"
+                disabled={busy}
+                onClick={() => chooseAction("import-floe")}
+              >
+                <span className="onboarding-action-icon onboarding-action-icon-compact" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <path d="M12 4v11m-4-4 4 4 4-4" />
+                    <path d="M5 13.5v6h14v-6" />
+                  </svg>
+                </span>
+                <span className="onboarding-action-copy">
+                  <strong>Floe Project</strong>
+                  <small>Create a Personal Workspace with the imported Project.</small>
+                </span>
+                <span className="onboarding-action-arrow" aria-hidden="true">
+                  →
+                </span>
+              </button>
 
-          <button
-            className="onboarding-action-card onboarding-action-compact"
-            type="button"
-            onClick={() => chooseAction("import-markdown")}
-          >
-            <span className="onboarding-action-icon onboarding-action-icon-compact" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <path d="M3.5 6.5h6l2 2h9v10h-17z" />
-              </svg>
-            </span>
-            <span className="onboarding-action-copy">
-              <strong>Import Markdown directory</strong>
-              <small>Create a Personal Workspace with one imported Project</small>
-            </span>
-            <span className="onboarding-action-arrow" aria-hidden="true">
-              →
-            </span>
-          </button>
-        </div>
+              <button
+                className="onboarding-action-card onboarding-action-compact"
+                type="button"
+                disabled={busy}
+                onClick={() => chooseAction("import-markdown")}
+              >
+                <span className="onboarding-action-icon onboarding-action-icon-compact" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <path d="M3.5 6.5h6l2 2h9v10h-17z" />
+                  </svg>
+                </span>
+                <span className="onboarding-action-copy">
+                  <strong>Markdown directory</strong>
+                  <small>Import a folder of Markdown files into a Personal Workspace.</small>
+                </span>
+                <span className="onboarding-action-arrow" aria-hidden="true">
+                  →
+                </span>
+              </button>
+            </div>
+            <button
+              className="onboarding-back-button onboarding-import-back"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setError(null);
+                setView("entry");
+              }}
+            >
+              ← Back
+            </button>
+          </>
+        )}
       </section>
 
       {workspaceImportOpen ? (

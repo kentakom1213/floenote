@@ -34,14 +34,6 @@ export function SecureDeviceStep({
         </header>
 
         <div className="unlock-flow">
-          <button
-            className="onboarding-back-button"
-            type="button"
-            disabled={busy}
-            onClick={onBack}
-          >
-            ← Back
-          </button>
           <h1>Secure this device</h1>
           <p className="unlock-copy">
             Use a passkey to protect the encryption keys stored on this device.
@@ -86,6 +78,15 @@ export function SecureDeviceStep({
           </div>
 
           {error ? <p className="dialog-error">{error}</p> : null}
+
+          <button
+            className="onboarding-back-button"
+            type="button"
+            disabled={busy}
+            onClick={onBack}
+          >
+            ← Back
+          </button>
         </div>
       </section>
     </main>

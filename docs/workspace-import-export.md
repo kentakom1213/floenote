@@ -90,7 +90,7 @@ and edit history. No coordinator availability gate is needed.
 
 Workspace switcher offers New / Import Workspace… with Blank Workspace,
 Join Workspace and Import Workspace choices. First-run onboarding also
-offers Workspace import. Import accepts ZIP or directory, displays the
+offers Workspace import under Import existing data. Import accepts ZIP or directory, displays the
 Workspace name, Project/Note counts and export date for confirmation, and
 opens the newly created Workspace after success.
 
