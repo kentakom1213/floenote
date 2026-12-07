@@ -212,6 +212,56 @@ describe("portable Floe import", () => {
     );
   });
 
+  it("matches canonically equivalent Markdown paths without changing content", () => {
+    const title = "ガイド".normalize("NFD");
+    const body = "ガ".normalize("NFD");
+    const path = "notes/ガ.md";
+    const decomposed = path.normalize("NFD");
+
+    for (const [manifestPath, filePath] of [
+      [path, decomposed],
+      [decomposed, path],
+    ] as const) {
+      const archive = archiveFrom(
+        manifest([documentEntry(manifestPath, title)]),
+        { [filePath]: body },
+      );
+
+      expect(parsePortableProjectImport(archive).documents[0]).toMatchObject({
+        title,
+        body,
+      });
+    }
+  });
+
+  it("rejects canonically equivalent file paths", () => {
+    const path = "notes/ガ.md";
+    const decomposed = path.normalize("NFD");
+    const archive = archiveFrom(
+      manifest([documentEntry(path, "Note")]),
+      { [path]: "first", [decomposed]: "second" },
+    );
+
+    expect(() => parsePortableProjectImport(archive)).toThrow(
+      "Duplicate Floe export file path:",
+    );
+  });
+
+  it("rejects canonically equivalent manifest document paths", () => {
+    const path = "notes/ガ.md";
+    const archive = archiveFrom(
+      manifest([
+        documentEntry(path, "First"),
+        documentEntry(path.normalize("NFD"), "Second"),
+      ]),
+      { [path]: "body" },
+    );
+
+    expect(() => parsePortableProjectImport(archive)).toThrow(
+      "Duplicate manifest document path:",
+    );
+  });
+
   it("rejects a manifest path outside notes/*.md", () => {
     const archive = archiveFrom(
       manifest([

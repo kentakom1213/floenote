@@ -50,8 +50,17 @@ export function parsePortableProjectFiles(
   }
 
   const manifest = parseManifest(manifestBytes);
+  const normalizedFiles = new Map<string, Uint8Array>();
+  for (const [path, data] of files) {
+    const key = path.normalize("NFC");
+    if (normalizedFiles.has(key)) {
+      throw new Error(`Duplicate Floe export file path: ${path}`);
+    }
+    normalizedFiles.set(key, data);
+  }
+
   const documents = manifest.documents.map((document) => {
-    const bodyBytes = files.get(document.path);
+    const bodyBytes = normalizedFiles.get(document.path.normalize("NFC"));
     if (!bodyBytes) {
       throw new Error(`Floe export is missing Markdown file: ${document.path}`);
     }
@@ -132,10 +141,11 @@ function parseManifest(data: Uint8Array): {
     const path = requireString(document.path, `${label}.path`);
     validateDocumentPath(path);
 
-    if (usedPaths.has(path)) {
+    const key = path.normalize("NFC");
+    if (usedPaths.has(key)) {
       throw new Error(`Duplicate manifest document path: ${path}`);
     }
-    usedPaths.add(path);
+    usedPaths.add(key);
 
     const title = requireString(document.title, `${label}.title`);
     const createdAt = requireTimestamp(
