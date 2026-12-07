@@ -5308,7 +5308,8 @@ h1 {
   margin-top: 14px;
 }
 
-.onboarding-back-button.onboarding-import-back {
+.onboarding-back-button.onboarding-import-back,
+.onboarding-secure-screen .onboarding-back-button {
   display: block;
   margin: 18px auto 0;
 }
