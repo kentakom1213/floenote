@@ -1,4 +1,8 @@
-import { NoteDocument, NoteProject } from "@floe-note/document";
+import {
+  NoteDocument,
+  NoteProject,
+  type WorkspaceStructureChange,
+} from "@floe-note/document";
 import {
   parseDeviceId,
   parseDocumentId,
@@ -17,8 +21,6 @@ import Dexie, { type Table } from "dexie";
 
 import {
   filterLoadableDocumentRows,
-  reconcileDocumentSubscriptions,
-  shouldPersistDocumentReference,
   staleDocumentRowIds,
 } from "./document-persistence-reconciliation.js";
 import type {
@@ -494,7 +496,7 @@ export class DexieWorkspaceStorage implements WorkspaceStorage {
 
       const unsubscribe = document.subscribe(() => {
         this.#enqueue(async () => {
-          if (!shouldPersistDocumentReference(project, document)) return;
+          if (!project.hasDocumentReference(document)) return;
 
           await this.#saveDocument(
             project.id,
@@ -507,21 +509,21 @@ export class DexieWorkspaceStorage implements WorkspaceStorage {
       documentSubscriptions.set(document.id, unsubscribe);
     };
 
-    const reconcileDocuments = () => {
-      reconcileDocumentSubscriptions(
-        project.getAllDocuments(),
-        documentSubscriptions,
-        attachDocument,
-      );
-    };
+    for (const document of project.getAllDocuments()) {
+      attachDocument(document);
+    }
 
-    reconcileDocuments();
-
-    const unsubscribeProject = project.subscribe(() => {
-      reconcileDocuments();
+    const unsubscribeProject = project.subscribeStructureChanges((change) => {
+      for (const id of change.removedDocumentIds) {
+        documentSubscriptions.get(id)?.();
+        documentSubscriptions.delete(id);
+      }
+      for (const document of change.addedDocuments) {
+        attachDocument(document);
+      }
 
       this.#enqueue(() =>
-        this.#saveWorkspaceState(project, crypto, keyEpoch),
+        this.#saveStructureChange(project, change, crypto, keyEpoch),
       );
     });
 
@@ -728,6 +730,59 @@ export class DexieWorkspaceStorage implements WorkspaceStorage {
           workspaceId: project.id,
           encryptedSnapshot: encryptedManifest,
         });
+      },
+    );
+  }
+
+  async #saveStructureChange(
+    project: NoteProject,
+    change: WorkspaceStructureChange,
+    crypto: WorkspaceStorageCrypto,
+    keyEpoch: number,
+  ): Promise<void> {
+    const documentRows = await Promise.all(
+      change.addedDocuments
+        .filter((document) => project.hasDocumentReference(document))
+        .map(async (document) => ({
+          workspaceId: project.id,
+          documentId: document.id,
+          encryptedSnapshot: await crypto.encryptWorkspaceStoragePayload(
+            project.id,
+            keyEpoch,
+            documentContext(document.id),
+            document.exportSnapshot(),
+          ),
+        })),
+    );
+    const encryptedManifest = change.manifestChanged
+      ? await crypto.encryptWorkspaceStoragePayload(
+          project.id,
+          keyEpoch,
+          manifestContext(),
+          project.exportManifestSnapshot(),
+        )
+      : undefined;
+
+    if (!encryptedManifest && documentRows.length === 0 &&
+        change.removedDocumentIds.length === 0) return;
+
+    await this.#db.transaction(
+      "rw",
+      this.#db.manifests,
+      this.#db.documents,
+      async () => {
+        for (const id of change.removedDocumentIds) {
+          await this.#db.documents.delete([project.id, id]);
+        }
+        for (const row of documentRows) {
+          await this.#db.documents.put(row);
+        }
+        if (encryptedManifest) {
+          await this.#db.manifests.put({
+            workspaceId: project.id,
+            encryptedSnapshot: encryptedManifest,
+          });
+        }
       },
     );
   }

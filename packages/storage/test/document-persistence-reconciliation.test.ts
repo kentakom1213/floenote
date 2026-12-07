@@ -1,11 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { NoteProject } from "@floe-note/document";
 
 import {
   filterLoadableDocumentRows,
-  reconcileDocumentSubscriptions,
-  shouldPersistDocumentReference,
   staleDocumentRowIds,
 } from "../src/document-persistence-reconciliation.js";
 
@@ -73,72 +71,13 @@ describe("purged document persistence reconciliation", () => {
     expect(filterLoadableDocumentRows(project, rows)).toEqual(rows);
   });
 
-  it("detaches persistence subscriptions when the Workspace document set shrinks", () => {
-    const project = NoteProject.create();
-    const document = project.createDocument("Subscribed");
-    const unsubscribe = vi.fn();
-    const subscriptions = new Map<string, () => void>([
-      [document.id, unsubscribe],
-    ]);
-
-    project.deleteDocument(document.id);
-    project.purgeDocument(document.id);
-    reconcileDocumentSubscriptions(
-      project.getAllDocuments(),
-      subscriptions,
-      () => {
-        throw new Error("Purged document must not be reattached");
-      },
-    );
-
-    expect(unsubscribe).toHaveBeenCalledOnce();
-    expect(subscriptions.has(document.id)).toBe(false);
-  });
-
-  it("rejects queued stale-object persistence after purge", () => {
+  it("rejects a stale reference after purge but keeps restorable notes", () => {
     const project = NoteProject.create();
     const document = project.createDocument("Queued");
-
-    expect(shouldPersistDocumentReference(project, document)).toBe(true);
-
+    expect(project.hasDocumentReference(document)).toBe(true);
     project.deleteDocument(document.id);
+    expect(project.hasDocumentReference(document)).toBe(true);
     project.purgeDocument(document.id);
-
-    expect(shouldPersistDocumentReference(project, document)).toBe(false);
-  });
-
-  it("prevents a stale object edit from firing a detached persistence subscription", () => {
-    const project = NoteProject.create();
-    const document = project.createDocument("Detached");
-    const subscriptions = new Map<string, () => void>();
-    const persist = vi.fn();
-
-    const attach = (candidate: typeof document) => {
-      const unsubscribe = candidate.subscribe(() => {
-        if (shouldPersistDocumentReference(project, candidate)) {
-          persist(candidate.id);
-        }
-      });
-      subscriptions.set(candidate.id, unsubscribe);
-    };
-
-    reconcileDocumentSubscriptions(
-      project.getAllDocuments(),
-      subscriptions,
-      attach,
-    );
-
-    project.deleteDocument(document.id);
-    project.purgeDocument(document.id);
-    reconcileDocumentSubscriptions(
-      project.getAllDocuments(),
-      subscriptions,
-      attach,
-    );
-
-    document.setTitle("Stale edit");
-
-    expect(subscriptions.has(document.id)).toBe(false);
-    expect(persist).not.toHaveBeenCalled();
+    expect(project.hasDocumentReference(document)).toBe(false);
   });
 });
