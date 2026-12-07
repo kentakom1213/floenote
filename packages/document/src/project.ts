@@ -86,11 +86,18 @@ const DEFAULT_PROJECT_NAME = "Personal";
 
 type Listener = () => void;
 
+export type WorkspaceStructureChange = {
+  readonly manifestChanged: boolean;
+  readonly addedDocuments: readonly NoteDocument[];
+  readonly removedDocumentIds: readonly DocumentId[];
+};
+
 export class NoteProject {
   readonly id: WorkspaceId;
   readonly #manifest: LoroDoc;
   readonly #documents: Map<DocumentId, NoteDocument>;
   readonly #listeners = new Set<Listener>();
+  readonly #structureListeners = new Set<(change: WorkspaceStructureChange) => void>();
 
   private constructor(
     id: WorkspaceId,
@@ -255,7 +262,7 @@ export class NoteProject {
 
     this.#manifest.getMap("metadata").set("name", normalized);
     this.#manifest.commit();
-    this.#emit();
+    this.#emitStructure(true);
   }
 
   getDeviceDisplayName(deviceId: string): string | null {
@@ -271,7 +278,7 @@ export class NoteProject {
       .getMap("deviceDisplayNames")
       .set(deviceId, normalized);
     this.#manifest.commit();
-    this.#emit();
+    this.#emitStructure(true);
   }
 
   getExplicitTagColor(projectId: ProjectId, tag: string): TagColor | undefined {
@@ -329,6 +336,13 @@ export class NoteProject {
     return () => this.#listeners.delete(listener);
   }
 
+  subscribeStructureChanges(
+    listener: (change: WorkspaceStructureChange) => void,
+  ): () => void {
+    this.#structureListeners.add(listener);
+    return () => this.#structureListeners.delete(listener);
+  }
+
   subscribeManifestLocalUpdates(
     listener: (update: Uint8Array) => void,
   ): () => void {
@@ -352,6 +366,10 @@ export class NoteProject {
 
   listDeletedDocuments(): DocumentSummary[] {
     return this.#listDocumentsByStatus("deleted");
+  }
+
+  hasDocumentReference(document: NoteDocument): boolean {
+    return this.#documents.get(document.id) === document;
   }
 
   getAllDocuments(): readonly NoteDocument[] {
@@ -445,7 +463,7 @@ export class NoteProject {
       restoreSourceCheckpointId: checkpoint.restoreSourceCheckpointId,
     });
     this.#manifest.commit();
-    this.#emit();
+    this.#emitStructure(true);
     return cloneEditHistoryCheckpoint(checkpoint);
   }
 
@@ -496,13 +514,13 @@ export class NoteProject {
 
   importManifestUpdate(update: Uint8Array): void {
     this.#manifest.import(update);
-    this.#prunePurgedDocuments();
+    const removed = this.#prunePurgedDocuments();
     const pruned = this.#prunePurgedEditHistory();
     const normalized = this.#normalizeProjectInvariants();
     if (pruned || normalized) {
       this.#manifest.commit();
     }
-    this.#emit();
+    this.#emitStructure(true, [], removed);
   }
 
   importDocumentUpdate(
@@ -511,15 +529,17 @@ export class NoteProject {
   ): NoteDocument | undefined {
     if (this.isDocumentPurged(id)) return undefined;
 
-    let document = this.#documents.get(id);
-
-    if (!document) {
-      document = NoteDocument.empty(id);
-      this.#documents.set(id, document);
+    const existing = this.#documents.get(id);
+    if (existing) {
+      existing.importUpdate(update);
+      this.#emit();
+      return existing;
     }
 
+    const document = NoteDocument.empty(id);
     document.importUpdate(update);
-    this.#emit();
+    this.#documents.set(id, document);
+    this.#emitStructure(false, [document]);
     return document;
   }
 
@@ -586,14 +606,14 @@ export class NoteProject {
     this.#manifest.getMap("documentProjects").delete(id);
     this.#removeEditHistoryForDocument(id);
     this.#documents.delete(id);
-    this.#commitManifest();
+    this.#commitManifest([], [id]);
   }
 
   #addDocument(document: NoteDocument, projectId: ProjectId): void {
     this.#documents.set(document.id, document);
     this.#manifest.getMap("documentProjects").set(document.id, projectId);
     this.#manifest.getMap("documents").set(document.id, "active");
-    this.#commitManifest();
+    this.#commitManifest([document]);
   }
 
   #listDocumentsByStatus(
@@ -676,18 +696,24 @@ export class NoteProject {
     return changed;
   }
 
-  #commitManifest(): void {
+  #commitManifest(
+    addedDocuments: readonly NoteDocument[] = [],
+    removedDocumentIds: readonly DocumentId[] = [],
+  ): void {
     this.#normalizeProjectInvariants();
     this.#manifest.commit();
-    this.#emit();
+    this.#emitStructure(true, addedDocuments, removedDocumentIds);
   }
 
-  #prunePurgedDocuments(): void {
+  #prunePurgedDocuments(): DocumentId[] {
+    const removed: DocumentId[] = [];
     for (const documentId of this.#documents.keys()) {
       if (this.isDocumentPurged(documentId)) {
         this.#documents.delete(documentId);
+        removed.push(documentId);
       }
     }
+    return removed;
   }
 
   #removeEditHistoryForDocument(documentId: DocumentId): boolean {
@@ -718,6 +744,16 @@ export class NoteProject {
     }
 
     return changed;
+  }
+
+  #emitStructure(
+    manifestChanged: boolean,
+    addedDocuments: readonly NoteDocument[] = [],
+    removedDocumentIds: readonly DocumentId[] = [],
+  ): void {
+    const change = { manifestChanged, addedDocuments, removedDocumentIds };
+    for (const listener of this.#structureListeners) listener(change);
+    this.#emit();
   }
 
   #emit(): void {

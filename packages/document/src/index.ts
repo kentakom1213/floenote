@@ -32,6 +32,7 @@ export type {
   EditHistoryCheckpoint,
   TagColor,
   WorkspaceProject,
+  WorkspaceStructureChange,
 } from "./project.js";
 export type {
   FloeExportManifestV1,
