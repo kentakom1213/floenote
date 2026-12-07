@@ -2,7 +2,8 @@ import {
   NoteDocument,
   NoteProject,
 } from "@floe-note/document";
-import { BroadcastChannelTransport, type Transport } from "@floe-note/transport";
+import type { Transport } from "@floe-note/transport";
+import { BroadcastChannelTransport } from "@floe-note/transport/broadcast-channel";
 import { describe, expect, it, vi } from "vitest";
 
 import {
