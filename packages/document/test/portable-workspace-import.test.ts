@@ -18,6 +18,50 @@ describe("portable Workspace import", () => {
     expect(parsePortableWorkspaceImport(archive)).toEqual({ ...source, exportedAt });
     expect(parsePortableWorkspaceFiles(entries)).toEqual({ ...source, exportedAt });
   });
+  it("matches normalized Project directories and Markdown paths in extracted files", () => {
+    for (const form of ["NFC", "NFD"] as const) {
+      const unicodeSource = {
+        name: "Personal",
+        projects: [{
+          name: "ガイド".normalize(form),
+          documents: [{
+            title: "エクサウィザーズ".normalize(form),
+            body: "ガ".normalize("NFD"),
+            createdAt: 100,
+            updatedAt: 200,
+            tags: [],
+          }],
+        }],
+      };
+      const exported = createPortableWorkspaceExport(unicodeSource, { exportedAt });
+      const extracted = decodeStoredZip(exported.archive).map((entry) => ({
+        ...entry,
+        path: entry.path.normalize(form === "NFC" ? "NFD" : "NFC"),
+      }));
+
+      expect(parsePortableWorkspaceFiles(extracted)).toEqual({ ...unicodeSource, exportedAt });
+    }
+  });
+  it("rejects canonically equivalent Workspace file paths and Project references", () => {
+    const unicodeArchive = createPortableWorkspaceExport({
+      name: "Personal",
+      projects: [{ name: "ガイド", documents: [] }],
+    }, { exportedAt }).archive;
+    const extracted = decodeStoredZip(unicodeArchive);
+    const projectManifest = extracted.find(({ path }) => path.startsWith("projects/"))!;
+    expect(() => parsePortableWorkspaceFiles([
+      ...extracted,
+      { ...projectManifest, path: projectManifest.path.normalize("NFD") },
+    ])).toThrow("Duplicate Workspace file path:");
+
+    const root = JSON.parse(new TextDecoder().decode(extracted[0]!.data));
+    const path = root.projects[0].path as string;
+    root.projects.push({ path: path.normalize("NFD") });
+    expect(() => parsePortableWorkspaceFiles([
+      { path: "manifest.json", data: new TextEncoder().encode(JSON.stringify(root)) },
+      ...extracted.slice(1),
+    ])).toThrow("Duplicate Project path:");
+  });
   it("rejects a missing Note or Project manifest", () => {
     expect(() => parsePortableWorkspaceFiles(entries.filter(({ path }) => !path.endsWith(".md")))).toThrow();
     expect(() => parsePortableWorkspaceFiles(entries.filter(({ path }) => path !== "projects/Research (2)/manifest.json"))).toThrow();

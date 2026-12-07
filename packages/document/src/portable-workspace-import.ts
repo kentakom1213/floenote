@@ -42,8 +42,9 @@ export function parsePortableWorkspaceFiles(
       /^[A-Za-z]:/.test(path) ||
       path.split("/").some((part) => !part || part === "." || part === "..")
     ) throw new Error(`Invalid Workspace file path: ${path}`);
-    if (files.has(path)) throw new Error(`Duplicate Workspace file path: ${path}`);
-    files.set(path, data);
+    const key = path.normalize("NFC");
+    if (files.has(key)) throw new Error(`Duplicate Workspace file path: ${path}`);
+    files.set(key, data);
   }
 
   const root = files.get("manifest.json");
@@ -71,9 +72,10 @@ export function parsePortableWorkspaceFiles(
       parts[1] === "." || parts[1] === ".." || path.includes("\\") ||
       /[\u0000-\u001f\u007f]/u.test(path)
     ) throw new Error(`Invalid Project path: ${path}`);
-    if (paths.has(path)) throw new Error(`Duplicate Project path: ${path}`);
-    paths.add(path);
-    const prefix = `${path}/`;
+    const key = path.normalize("NFC");
+    if (paths.has(key)) throw new Error(`Duplicate Project path: ${path}`);
+    paths.add(key);
+    const prefix = `${key}/`;
     const projectFiles = new Map<string, Uint8Array>();
     for (const [filePath, data] of files) {
       if (filePath.startsWith(prefix)) {
