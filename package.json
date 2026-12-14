@@ -19,10 +19,10 @@
     "e2e": "playwright test"
   },
   "devDependencies": {
-    "jsdom": "31.0.1",
+    "jsdom": "31.1.0",
     "typescript": "^7.0.2",
     "vitest": "5.1.2",
-    "@playwright/test": "1.65.2"
+    "@playwright/test": "1.66.0"
   },
   "pnpm": {
     "overrides": {
