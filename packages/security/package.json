@@ -9,6 +9,6 @@
   },
   "dependencies": {
     "@floe-note/domain": "workspace:*",
-    "cborg": "^7.0.0"
+    "cborg": "^7.0.1"
   }
 }
