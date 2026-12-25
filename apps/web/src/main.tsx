@@ -1,4 +1,5 @@
-import { StrictMode } from "react";
+import { Profiler, StrictMode } from "react";
+import { isEditorPerformanceEnabled, recordEditorPerformance } from "@floe-note/domain";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App.js";
@@ -16,7 +17,18 @@ if (!root) throw new Error("Missing #root element");
 
 createRoot(root).render(
   <StrictMode>
-    <App />
+    {isEditorPerformanceEnabled() ? (
+      <Profiler
+        id="App"
+        onRender={(_id, _phase, actualDuration) =>
+          recordEditorPerformance("react.App", actualDuration)
+        }
+      >
+        <App />
+      </Profiler>
+    ) : (
+      <App />
+    )}
     <PwaUpdatePrompt />
   </StrictMode>,
 );
