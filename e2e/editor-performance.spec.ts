@@ -15,12 +15,24 @@ type RecorderWindow = Window & {
     registerKeydown: (startMs: number) => void;
     reset: () => void;
     read: () => Record<string, number[]>;
+    suppressAppRefresh: boolean;
+    suppressNavigationRefresh: boolean;
   };
 };
 
 const TEXT = "the quick brown fox jumps over the lazy dog. ".repeat(2);
 const CPU_THROTTLING_RATE = 4;
 const KEYSTROKE_DELAY_MS = 50;
+
+// A/B controls affect only document-change-driven React refresh notifications.
+// Other updates, search indexing, persistence, and CRDT commits stay enabled.
+const variants = [
+  { name: "baseline-before", suppressAppRefresh: false, suppressNavigationRefresh: false },
+  { name: "skip-navigation", suppressAppRefresh: false, suppressNavigationRefresh: true },
+  { name: "skip-app", suppressAppRefresh: true, suppressNavigationRefresh: false },
+  { name: "skip-both", suppressAppRefresh: true, suppressNavigationRefresh: true },
+  { name: "baseline-after", suppressAppRefresh: false, suppressNavigationRefresh: false },
+] as const;
 
 test.use({
   viewport: { width: 390, height: 844 },
@@ -35,16 +47,19 @@ function percentile(values: readonly number[], percentileRank: number): number {
   return Number((sorted[index] ?? 0).toFixed(2));
 }
 
-test("records an editor typing baseline without enforcing timing thresholds", async ({
+for (const variant of variants) {
+test(`records typing performance: ${variant.name}`, async ({
   page,
   prfAuthenticator,
 }) => {
   // Set up the recorder before React mounts. It is absent in normal app sessions.
-  await page.addInitScript(() => {
+  await page.addInitScript(({ suppressAppRefresh, suppressNavigationRefresh }) => {
     const activities: Record<string, number[]> = {};
     const pendingKeydowns: number[] = [];
     const metrics = window as RecorderWindow;
     metrics.__floeEditorPerformance = {
+      suppressAppRefresh,
+      suppressNavigationRefresh,
       record(name, durationMs) {
         (activities[name] ??= []).push(durationMs);
         if (name === "editor.docChanged") {
@@ -69,7 +84,7 @@ test("records an editor typing baseline without enforcing timing thresholds", as
         );
       },
     };
-  });
+  }, variant);
 
   await createSecuredProject(page);
 
@@ -204,6 +219,9 @@ test("records an editor typing baseline without enforcing timing thresholds", as
 
     const report = {
       scenario: "short-note-ascii-typing",
+      variant: variant.name,
+      suppressAppRefresh: variant.suppressAppRefresh,
+      suppressNavigationRefresh: variant.suppressNavigationRefresh,
       environment: "mobile-emulated Chromium (not a physical Android device)",
       viewport: { width: 390, height: 844, deviceScaleFactor: 3 },
       cpuThrottlingRate: CPU_THROTTLING_RATE,
@@ -241,3 +259,5 @@ test("records an editor typing baseline without enforcing timing thresholds", as
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
   }
 });
+}
+
