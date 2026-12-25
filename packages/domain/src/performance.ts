@@ -1,6 +1,9 @@
 // Opt-in diagnostic hook. Normal application sessions do not install a recorder.
 type EditorPerformanceRecorder = {
   record: (name: string, durationMs: number) => void;
+  // Experimental A/B switches; never enabled in normal app sessions.
+  suppressAppRefresh?: boolean;
+  suppressNavigationRefresh?: boolean;
 };
 
 function recorder(): EditorPerformanceRecorder | undefined {
@@ -18,6 +21,15 @@ function now(): number {
 
 export function isEditorPerformanceEnabled(): boolean {
   return recorder() !== undefined;
+}
+
+export function shouldSuppressEditorRefresh(
+  kind: "app" | "navigation",
+): boolean {
+  const active = recorder();
+  return kind === "app"
+    ? active?.suppressAppRefresh === true
+    : active?.suppressNavigationRefresh === true;
 }
 
 export function recordEditorPerformance(name: string, durationMs = 0): void {
