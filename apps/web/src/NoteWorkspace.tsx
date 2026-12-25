@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import type { NoteDocument, NoteProject } from "@floe-note/document";
-import { measureEditorPerformance, recordEditorPerformance } from "@floe-note/domain";
+import {
+  measureEditorPerformance,
+  recordEditorPerformance,
+  shouldSuppressEditorRefresh,
+} from "@floe-note/domain";
 import type {
   CheckpointId,
   DeviceId,
@@ -211,7 +215,9 @@ export function NoteWorkspace({
             searchCache.removeDocument(document.id);
           }
           recordEditorPerformance("react.navigationRefreshRequested");
-          setNavigationRevision((value) => value + 1);
+          if (!shouldSuppressEditorRefresh("navigation")) {
+            setNavigationRevision((value) => value + 1);
+          }
         }),
       );
 
