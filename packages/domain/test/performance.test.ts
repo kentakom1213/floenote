@@ -5,6 +5,7 @@ import {
   measureEditorPerformance,
   measureEditorPerformanceAsync,
   recordEditorPerformance,
+  shouldSuppressEditorRefresh,
 } from "../src/performance.js";
 
 type Recorder = { record: (name: string, durationMs: number) => void };
@@ -45,3 +46,16 @@ it("records named durations and event counts when enabled", async () => {
   expect(samples[1]?.durationMs).toBeGreaterThanOrEqual(0);
   expect(samples[2]?.durationMs).toBe(0);
 });
+
+it("keeps experimental refresh suppression off without explicit flags", () => {
+  expect(shouldSuppressEditorRefresh("app")).toBe(false);
+  expect(shouldSuppressEditorRefresh("navigation")).toBe(false);
+
+  target.__floeEditorPerformance = {
+    record() {},
+    suppressAppRefresh: true,
+  };
+  expect(shouldSuppressEditorRefresh("app")).toBe(true);
+  expect(shouldSuppressEditorRefresh("navigation")).toBe(false);
+});
+
