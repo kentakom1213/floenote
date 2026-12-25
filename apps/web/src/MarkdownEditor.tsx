@@ -8,6 +8,7 @@ import { UndoManager } from "loro-crdt";
 import { useEffect, useRef } from "react";
 
 import type { NoteDocument } from "@floe-note/document";
+import { recordEditorPerformance } from "@floe-note/domain";
 
 import { floeCodeMirrorAppearance } from "./editor-appearance.js";
 import { floeMarkdownIndentation } from "./editor-indentation.js";
@@ -402,6 +403,9 @@ export function MarkdownEditor({
           floeMarkdownIndentation,
           ...floeCodeMirrorAppearance,
           EditorView.lineWrapping,
+          EditorView.updateListener.of((update) => {
+            if (update.docChanged) recordEditorPerformance("editor.docChanged");
+          }),
           EditorState.readOnly.of(readOnly),
           EditorView.editable.of(!readOnly),
           EditorView.editorAttributes.of({
