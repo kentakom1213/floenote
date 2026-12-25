@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Profiler, useCallback, useEffect, useRef, useState, type ProfilerOnRenderCallback } from "react";
 
 import { sha256, verifyEd25519Signature } from "@floe-note/crypto";
 import {
@@ -13,6 +13,7 @@ import {
   type SignalingConnectionState,
 } from "@floe-note/coordinator-client";
 import type { NoteProject } from "@floe-note/document";
+import { isEditorPerformanceEnabled, recordEditorPerformance } from "@floe-note/domain";
 import type {
   DeviceId,
   DocumentId,
@@ -2563,7 +2564,7 @@ function NoteApp({
     </>
   );
 
-  return (
+  const workspaceElement = (
     <NoteWorkspace
       project={activeProject}
       selectedId={visibleSelectedId}
@@ -2627,6 +2628,18 @@ function NoteApp({
         }
       }}
     />
+  );
+  return isEditorPerformanceEnabled() ? (
+    <Profiler
+      id="NoteWorkspace"
+      onRender={(_id, _phase, actualDuration) =>
+        recordEditorPerformance("react.NoteWorkspace", actualDuration)
+      }
+    >
+      {workspaceElement}
+    </Profiler>
+  ) : (
+    workspaceElement
   );
 }
 
