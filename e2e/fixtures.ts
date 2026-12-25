@@ -5,7 +5,7 @@ import {
 } from "@playwright/test";
 
 type Fixtures = {
-  prfAuthenticator: void;
+  prfAuthenticator: CDPSession;
 };
 
 export const test = base.extend<Fixtures>({
@@ -31,7 +31,7 @@ export const test = base.extend<Fixtures>({
       );
 
       try {
-        await use();
+        await use(client);
       } finally {
         await removeAuthenticator(client, authenticatorId);
       }
