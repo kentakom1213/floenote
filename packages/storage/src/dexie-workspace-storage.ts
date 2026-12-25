@@ -4,6 +4,9 @@ import {
   type WorkspaceStructureChange,
 } from "@floe-note/document";
 import {
+  measureEditorPerformance,
+  measureEditorPerformanceAsync,
+  recordEditorPerformance,
   parseDeviceId,
   parseDocumentId,
   parseWorkspaceId,
@@ -495,6 +498,7 @@ export class DexieWorkspaceStorage implements WorkspaceStorage {
       if (documentSubscriptions.has(document.id)) return;
 
       const unsubscribe = document.subscribe(() => {
+        recordEditorPerformance("storage.saveRequested");
         this.#enqueue(async () => {
           if (!project.hasDocumentReference(document)) return;
 
@@ -793,19 +797,29 @@ export class DexieWorkspaceStorage implements WorkspaceStorage {
     crypto: WorkspaceStorageCrypto,
     keyEpoch: number,
   ): Promise<void> {
-    const encryptedSnapshot =
-      await crypto.encryptWorkspaceStoragePayload(
-        workspaceId,
-        keyEpoch,
-        documentContext(document.id),
-        document.exportSnapshot(),
-      );
+    const snapshot = measureEditorPerformance(
+      "storage.exportSnapshot",
+      () => document.exportSnapshot(),
+    );
+    const encryptedSnapshot = await measureEditorPerformanceAsync(
+      "storage.encrypt",
+      () =>
+        crypto.encryptWorkspaceStoragePayload(
+          workspaceId,
+          keyEpoch,
+          documentContext(document.id),
+          snapshot,
+        ),
+    );
 
-    await this.#db.documents.put({
-      workspaceId,
-      documentId: document.id,
-      encryptedSnapshot,
-    });
+    await measureEditorPerformanceAsync("storage.indexedDbPut", () =>
+      this.#db.documents.put({
+        workspaceId,
+        documentId: document.id,
+        encryptedSnapshot,
+      }),
+    );
+    recordEditorPerformance("storage.saveCompleted");
   }
 }
 
