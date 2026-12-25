@@ -27,4 +27,5 @@ export {
   measureEditorPerformance,
   measureEditorPerformanceAsync,
   recordEditorPerformance,
+  shouldSuppressEditorRefresh,
 } from "./performance.js";
