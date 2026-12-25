@@ -22,7 +22,7 @@ test("keeps note metadata and navigation current after body edits", async ({
   const tagInput = page.getByRole("combobox", { name: "Add tag" });
   await tagInput.fill("research");
   await tagInput.press("Enter");
-  await expect(page.getByLabel("Tags").getByText("research")).toBeVisible();
+  await expect(page.locator(".note-tag-list").getByText("research", { exact: true })).toBeVisible();
 
   await page.getByRole("navigation", { name: "Notes" })
     .getByRole("button", { name: "Renamed from the editor" })
