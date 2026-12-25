@@ -27,6 +27,21 @@ The optional `editor-typing.cpuprofile` attachment can be opened in
 Chrome DevTools. Profiling adds overhead, so **do not compare profiled runs
 against unprofiled runs** as timing benchmarks.
 
+## React refresh A/B
+
+The same test file runs five isolated scenarios: `baseline-before`,
+`skip-navigation`, `skip-app`, `skip-both`, and `baseline-after`.
+The two baselines bracket the experiments to expose environmental drift.
+The diagnostic flags only suppress the two document-subscription
+`setState` calls; editor, Loro, search, and persistence still execute.
+
+These switches intentionally leave React views stale during an experiment
+and **must not be used as a production optimization**. Compare both the
+`react.*` counts and the keyboard latency proxies. A reduced render count
+without a lower input-delay metric does not prove the renders caused typing
+lag. Re-run on a production build and a physical Android device before
+drawing conclusions about end-user latency.
+
 ## What the output means
 
 - `keydownToNextAnimationFrameMs`: keydown to the next animation-frame
