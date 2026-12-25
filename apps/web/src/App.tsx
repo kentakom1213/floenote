@@ -13,7 +13,11 @@ import {
   type SignalingConnectionState,
 } from "@floe-note/coordinator-client";
 import type { NoteProject } from "@floe-note/document";
-import { isEditorPerformanceEnabled, recordEditorPerformance } from "@floe-note/domain";
+import {
+  isEditorPerformanceEnabled,
+  recordEditorPerformance,
+  shouldSuppressEditorRefresh,
+} from "@floe-note/domain";
 import type {
   DeviceId,
   DocumentId,
@@ -371,7 +375,10 @@ function NoteApp({
     if (!document) return;
 
     return document.subscribe(() => {
-      setObservedDocumentRevision((value) => value + 1);
+      recordEditorPerformance("react.appRefreshRequested");
+      if (!shouldSuppressEditorRefresh("app")) {
+        setObservedDocumentRevision((value) => value + 1);
+      }
     });
   }, [observedDocumentId, project]);
 
