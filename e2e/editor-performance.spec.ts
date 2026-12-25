@@ -30,6 +30,7 @@ function percentile(values: readonly number[], percentileRank: number): number {
 
 test("records an editor typing baseline without enforcing timing thresholds", async ({
   page,
+  prfAuthenticator,
 }) => {
   await createSecuredProject(page);
 
@@ -102,7 +103,7 @@ test("records an editor typing baseline without enforcing timing thresholds", as
 
   // Mobile layout + CPU slowdown is repeatable on desktop Chromium, but does
   // not reproduce Android hardware, OS keyboard or its real paint latency.
-  const cdp = await page.context().newCDPSession(page);
+  const cdp = prfAuthenticator;
   try {
     await cdp.send("Emulation.setCPUThrottlingRate", {
       rate: CPU_THROTTLING_RATE,
@@ -152,6 +153,5 @@ test("records an editor typing baseline without enforcing timing thresholds", as
     });
   } finally {
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
-    await cdp.detach();
   }
 });
