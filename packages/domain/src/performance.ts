@@ -9,6 +9,13 @@ function recorder(): EditorPerformanceRecorder | undefined {
   }).__floeEditorPerformance;
 }
 
+function now(): number {
+  const browserPerformance = (globalThis as typeof globalThis & {
+    performance?: { now: () => number };
+  }).performance;
+  return browserPerformance?.now() ?? Date.now();
+}
+
 export function isEditorPerformanceEnabled(): boolean {
   return recorder() !== undefined;
 }
@@ -20,11 +27,11 @@ export function recordEditorPerformance(name: string, durationMs = 0): void {
 export function measureEditorPerformance<T>(name: string, action: () => T): T {
   const active = recorder();
   if (!active) return action();
-  const start = performance.now();
+  const start = now();
   try {
     return action();
   } finally {
-    active.record(name, performance.now() - start);
+    active.record(name, now() - start);
   }
 }
 
@@ -34,10 +41,10 @@ export async function measureEditorPerformanceAsync<T>(
 ): Promise<T> {
   const active = recorder();
   if (!active) return action();
-  const start = performance.now();
+  const start = now();
   try {
     return await action();
   } finally {
-    active.record(name, performance.now() - start);
+    active.record(name, now() - start);
   }
 }
