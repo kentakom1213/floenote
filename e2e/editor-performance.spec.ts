@@ -5,10 +5,17 @@ type TypingSamples = {
   keydownToNextFrameMs: number[];
   inputEventCount: number;
   longTaskDurationsMs: number[];
+  activities: Record<string, number[]>;
 };
 
 type RecorderWindow = Window & {
   __floeTypingBaseline?: { stop: () => TypingSamples };
+  __floeEditorPerformance?: {
+    record: (name: string, durationMs: number) => void;
+    registerKeydown: (startMs: number) => void;
+    reset: () => void;
+    read: () => Record<string, number[]>;
+  };
 };
 
 const TEXT = "the quick brown fox jumps over the lazy dog. ".repeat(2);
@@ -32,6 +39,38 @@ test("records an editor typing baseline without enforcing timing thresholds", as
   page,
   prfAuthenticator,
 }) => {
+  // Set up the recorder before React mounts. It is absent in normal app sessions.
+  await page.addInitScript(() => {
+    const activities: Record<string, number[]> = {};
+    const pendingKeydowns: number[] = [];
+    const metrics = window as RecorderWindow;
+    metrics.__floeEditorPerformance = {
+      record(name, durationMs) {
+        (activities[name] ??= []).push(durationMs);
+        if (name === "editor.docChanged") {
+          const startedAt = pendingKeydowns.shift();
+          if (startedAt !== undefined) {
+            (activities["editor.keydownToStateUpdate"] ??= []).push(
+              performance.now() - startedAt,
+            );
+          }
+        }
+      },
+      registerKeydown(startedAt) {
+        pendingKeydowns.push(startedAt);
+      },
+      reset() {
+        pendingKeydowns.length = 0;
+        for (const key of Object.keys(activities)) delete activities[key];
+      },
+      read() {
+        return Object.fromEntries(
+          Object.entries(activities).map(([key, values]) => [key, [...values]]),
+        );
+      },
+    };
+  });
+
   await createSecuredProject(page);
 
   const editor = page.locator('.editor [contenteditable="true"]');
@@ -49,6 +88,10 @@ test("records an editor typing baseline without enforcing timing thresholds", as
     );
     if (!content) throw new Error("Editor content was not found");
 
+    const metrics = (window as RecorderWindow).__floeEditorPerformance;
+    if (!metrics) throw new Error("Performance recorder was not installed");
+    metrics.reset();
+
     const keydownToNextFrameMs: number[] = [];
     const longTaskDurationsMs: number[] = [];
     let inputEventCount = 0;
@@ -65,6 +108,7 @@ test("records an editor typing baseline without enforcing timing thresholds", as
       }
 
       const startedAt = performance.now();
+      metrics.registerKeydown(startedAt);
       requestAnimationFrame(() => {
         // This measures the first animation-frame callback after keydown,
         // NOT the actual time the character becomes visible on screen.
@@ -96,6 +140,7 @@ test("records an editor typing baseline without enforcing timing thresholds", as
           keydownToNextFrameMs,
           inputEventCount,
           longTaskDurationsMs,
+          activities: metrics.read(),
         };
       },
     };
@@ -104,13 +149,28 @@ test("records an editor typing baseline without enforcing timing thresholds", as
   // Mobile layout + CPU slowdown is repeatable on desktop Chromium, but does
   // not reproduce Android hardware, OS keyboard or its real paint latency.
   const cdp = prfAuthenticator;
+  const cpuProfileEnabled = process.env.FLOE_EDITOR_CPU_PROFILE === "1";
+  let cpuProfileRunning = false;
   try {
     await cdp.send("Emulation.setCPUThrottlingRate", {
       rate: CPU_THROTTLING_RATE,
     });
+    if (cpuProfileEnabled) {
+      await cdp.send("Profiler.enable");
+      await cdp.send("Profiler.start");
+      cpuProfileRunning = true;
+    }
 
     await page.keyboard.type(TEXT, { delay: KEYSTROKE_DELAY_MS });
     await expect(editor).toContainText(TEXT);
+    if (cpuProfileRunning) {
+      const { profile } = await cdp.send("Profiler.stop");
+      cpuProfileRunning = false;
+      await test.info().attach("editor-typing.cpuprofile", {
+        body: JSON.stringify(profile),
+        contentType: "application/json",
+      });
+    }
     // Let the final animation frame and PerformanceObserver callbacks run.
     await page.waitForTimeout(250);
 
@@ -123,6 +183,24 @@ test("records an editor typing baseline without enforcing timing thresholds", as
     });
 
     expect(samples.keydownToNextFrameMs).toHaveLength(TEXT.length);
+    expect(samples.activities["editor.docChanged"]?.length).toBeGreaterThan(0);
+    expect(samples.activities["loro.userEditUpdate"]?.length).toBeGreaterThan(0);
+
+    const stageTimings = Object.fromEntries(
+      Object.entries(samples.activities)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([stage, durations]) => [
+          stage,
+          {
+            count: durations.length,
+            totalMs: Number(
+              durations.reduce((sum, duration) => sum + duration, 0).toFixed(2),
+            ),
+            p50Ms: percentile(durations, 50),
+            p95Ms: percentile(durations, 95),
+          },
+        ]),
+    );
 
     const report = {
       scenario: "short-note-ascii-typing",
@@ -131,6 +209,8 @@ test("records an editor typing baseline without enforcing timing thresholds", as
       cpuThrottlingRate: CPU_THROTTLING_RATE,
       typedCharacters: TEXT.length,
       keystrokeDelayMs: KEYSTROKE_DELAY_MS,
+      cpuProfileEnabled,
+      stages: stageTimings,
       keydownToNextAnimationFrameMs: {
         p50: percentile(samples.keydownToNextFrameMs, 50),
         p95: percentile(samples.keydownToNextFrameMs, 95),
@@ -152,6 +232,12 @@ test("records an editor typing baseline without enforcing timing thresholds", as
       contentType: "application/json",
     });
   } finally {
+    if (cpuProfileRunning) {
+      await cdp.send("Profiler.stop");
+    }
+    if (cpuProfileEnabled) {
+      await cdp.send("Profiler.disable");
+    }
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
   }
 });
