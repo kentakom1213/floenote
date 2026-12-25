@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import type { NoteDocument, NoteProject } from "@floe-note/document";
+import { measureEditorPerformance, recordEditorPerformance } from "@floe-note/domain";
 import type {
   CheckpointId,
   DeviceId,
@@ -144,7 +145,7 @@ export function NoteWorkspace({
   }
 
   const searchCache = searchCacheHolderRef.current!.cache;
-  searchCache.syncProject(project);
+  measureEditorPerformance("search.syncProject", () => searchCache.syncProject(project));
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -201,10 +202,15 @@ export function NoteWorkspace({
         document.subscribe(() => {
           if (project.getDocument(document.id)) {
             const projectId = project.getDocumentProjectId(document.id);
-            if (projectId) searchCache.updateDocument(document, projectId);
+            if (projectId) {
+              measureEditorPerformance("search.updateDocument", () =>
+                searchCache.updateDocument(document, projectId),
+              );
+            }
           } else {
             searchCache.removeDocument(document.id);
           }
+          recordEditorPerformance("react.navigationRefreshRequested");
           setNavigationRevision((value) => value + 1);
         }),
       );
