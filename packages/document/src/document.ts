@@ -1,4 +1,4 @@
-import type { DocumentId } from "@floe-note/domain";
+import { measureEditorPerformance, recordEditorPerformance, type DocumentId } from "@floe-note/domain";
 import {
   decodeFrontiers,
   encodeFrontiers,
@@ -63,6 +63,9 @@ export class NoteDocument {
     this.#doc = doc;
 
     this.#doc.subscribeLocalUpdates(() => {
+      recordEditorPerformance(
+        this.#suppressAutomaticTimestamp ? "loro.nonEditorUpdate" : "loro.userEditUpdate",
+      );
       if (this.#suppressAutomaticTimestamp) return;
 
       if (this.#automaticTimestampDeferDepth > 0) {
@@ -426,9 +429,11 @@ export class NoteDocument {
   #commitAutomaticTimestamp(): void {
     this.#withAutomaticTimestampSuppressed(() => {
       this.#doc.getMap("meta").set("updatedAt", Date.now());
-      this.#doc.commit({
-        origin: `${EDITOR_UNDO_EXCLUDE_ORIGIN_PREFIX}updated-at`,
-      });
+      measureEditorPerformance("loro.updatedAtCommit", () =>
+        this.#doc.commit({
+          origin: `${EDITOR_UNDO_EXCLUDE_ORIGIN_PREFIX}updated-at`,
+        }),
+      );
     });
   }
 
