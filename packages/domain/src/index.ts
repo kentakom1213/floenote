@@ -21,3 +21,10 @@ export type {
   ProjectId,
   WorkspaceId,
 } from "./identifiers.js";
+
+export {
+  isEditorPerformanceEnabled,
+  measureEditorPerformance,
+  measureEditorPerformanceAsync,
+  recordEditorPerformance,
+} from "./performance.js";
