@@ -16,6 +16,7 @@ import {
 } from "./EditHistory.js";
 import { GlobalSearch } from "./GlobalSearch.js";
 import { GlobalSearchCache } from "./global-search.js";
+import { navigationDocumentSnapshot } from "./document-display-snapshots.js";
 import { Modal } from "./Modal.js";
 import {
   readEditorModePreference,
@@ -197,17 +198,23 @@ export function NoteWorkspace({
   useEffect(() => {
     const stopSubscriptions = project
       .getAllDocuments()
-      .map((document) =>
-        document.subscribe(() => {
+      .map((document) => {
+        let lastNavigationSnapshot = navigationDocumentSnapshot(document);
+        return document.subscribe(() => {
           if (project.getDocument(document.id)) {
             const projectId = project.getDocumentProjectId(document.id);
             if (projectId) searchCache.updateDocument(document, projectId);
           } else {
             searchCache.removeDocument(document.id);
           }
-          setNavigationRevision((value) => value + 1);
-        }),
-      );
+
+          const nextSnapshot = navigationDocumentSnapshot(document);
+          if (nextSnapshot !== lastNavigationSnapshot) {
+            lastNavigationSnapshot = nextSnapshot;
+            setNavigationRevision((value) => value + 1);
+          }
+        });
+      });
 
     return () => {
       stopSubscriptions.forEach((stop) => stop());

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { sha256, verifyEd25519Signature } from "@floe-note/crypto";
 import {
@@ -89,6 +89,7 @@ import {
 } from "./device-vault-session-owner.js";
 import { replaceInvitationUrlWithWorkspace } from "./invitation-url.js";
 import { NoteWorkspace } from "./NoteWorkspace.js";
+import { observedDocumentSnapshot } from "./document-display-snapshots.js";
 import { ProjectSelector } from "./ProjectSelector.js";
 import { firstNoteInProject, resolveSelectedProjectId } from "./project-selection.js";
 import {
@@ -273,7 +274,6 @@ function NoteApp({
   >("note");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
-  const [, setObservedDocumentRevision] = useState(0);
   const [replicationRevision, setReplicationRevision] = useState(0);
   const [replicationObservations, setReplicationObservations] = useState<
     readonly DocumentReplicationObservation[]
@@ -362,17 +362,24 @@ function NoteApp({
   }, [project, selectedProjectId]);
 
   const observedDocumentId = routeNoteId ?? selectedId;
+  const observedDocument = observedDocumentId
+    ? project?.getDocument(observedDocumentId)
+    : undefined;
 
-  useEffect(() => {
-    if (!project || !observedDocumentId) return;
-
-    const document = project.getDocument(observedDocumentId);
-    if (!document) return;
-
-    return document.subscribe(() => {
-      setObservedDocumentRevision((value) => value + 1);
-    });
-  }, [observedDocumentId, project]);
+  const subscribeToObservedDocument = useCallback(
+    (listener: () => void) =>
+      observedDocument?.subscribe(listener) ?? (() => {}),
+    [observedDocument],
+  );
+  const getObservedDocumentSnapshot = useCallback(
+    () => observedDocumentSnapshot(observedDocument, replicationObservations),
+    [observedDocument, replicationObservations],
+  );
+  useSyncExternalStore(
+    subscribeToObservedDocument,
+    getObservedDocumentSnapshot,
+    getObservedDocumentSnapshot,
+  );
 
   useEffect(() => {
     let cancelled = false;
