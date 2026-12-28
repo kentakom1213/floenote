@@ -10,6 +10,6 @@
   "dependencies": {
     "@floe-note/domain": "workspace:*",
     "@floe-note/security": "workspace:*",
-    "libsodium-wrappers": "^0.8.4"
+    "libsodium-wrappers": "^0.9.0"
   }
 }
